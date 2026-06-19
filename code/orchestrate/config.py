@@ -193,5 +193,5 @@ def pricing_for(model: str) -> dict[str, float] | None:
 # invalidates cached responses even if these tags are not bumped. Bump them anyway
 # when making a deliberate, documented revision.
 # --------------------------------------------------------------------------- #
-PROMPT_VERSION = "v2"
+PROMPT_VERSION = "v3"
 SCHEMA_VERSION = "v1"

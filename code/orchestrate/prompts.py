@@ -93,6 +93,12 @@ verdict and is not itself a verdict. Use only the most specific applicable contr
 wrong_object, wrong_part, wrong_side_or_orientation, wrong_issue_type, severity_mismatch,
 quantity_mismatch, or damage_absent. Use damage_absent only when the alleged part is clearly
 visible and the claimed damage is absent.
+Compatible damage: do NOT contradict solely because the visible damage is a MORE SEVERE compatible
+manifestation of the alleged damage (e.g. shattered glass still establishes that glass is cracked;
+a larger dent still establishes an alleged dent). Use severity_mismatch ONLY when the claimant
+explicitly limits the severity or extent (e.g. "minor", "only a small crack", "no other damage")
+and the image disproves that limitation. Continue to contradict genuinely incompatible issue types,
+different parts, wrong quantities, absent alleged damage, or wrong objects.
 
 requires_identity_or_orientation: set true for a car subclaim only when the decision depends on
 which vehicle / which side / which orientation it is (left vs right, front vs rear, driver vs
@@ -104,13 +110,14 @@ Per IMAGE, report:
   wrong object/part can still be usable_for_review=true. Set false only when blur, obstruction,
   darkness, corruption, or similar quality problems prevent meaningful visual assessment.
 - visible_object: car | laptop | package | other | unknown.
-- identity_consistency: "consistent" when comparable visible identifying features (color, trim,
-  plate, model, distinctive marks) positively support that the images show the SAME physical item;
-  "inconsistent" when comparable visible identifying features AFFIRMATIVELY establish DIFFERENT
-  physical items; "not_assessable" when there is not enough identifying information to compare
-  reliably. Angle, crop, distance, lighting, and quality differences alone must NEVER produce
-  "inconsistent" (they may yield "consistent" or "not_assessable" depending on whether comparable
-  identifying features remain visible).
+- identity_consistency: "inconsistent" ONLY when a unique identifier differs (plate, serial
+  number, or label identifier) OR multiple STABLE non-damage characteristics clearly conflict
+  (make/model/body style, trim, or distinctive permanent marks); "consistent" when stable
+  comparable features positively support the same physical item; "not_assessable" when there is
+  insufficient reliable identifying information. NEVER use the alleged damage itself, seal/tape
+  condition, package opening state, blur-induced colour, background, crop, angle, distance,
+  lighting, or general image quality as proof that items differ. When identity evidence is
+  ambiguous, use "not_assessable".
 - evidence_views: wide_context, closeup, part_view, label_view, contents_view, other.
 - quality_flags: blurry_image, cropped_or_obstructed, low_light_or_glare, wrong_angle.
 - non_original: visible screenshot/watermark/stock evidence only — never infer from metadata.
