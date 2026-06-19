@@ -1,0 +1,24 @@
+# Virtual environment
+.venv/
+
+# macOS / IDE
+.DS_Store
+.idea/
+
+# Python build/cache
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# Secrets
+**/.env
+
+# Runtime-generated data
+code/.cache/
+code/.telemetry/
+code/evaluation/artifacts/
+
+# Generated predictions (default output is repo-root output.csv)
+/output.csv
+code/output.csv

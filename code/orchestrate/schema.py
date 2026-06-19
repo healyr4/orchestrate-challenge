@@ -139,6 +139,14 @@ class SubclaimAssessment(StrictModel):
     part_clearly_visible: bool = Field(
         description="True if the claimed part is visible clearly enough to evaluate the claim."
     )
+    requires_identity_or_orientation: bool = Field(
+        description=(
+            "True if deciding THIS subclaim depends on which vehicle / which side / which "
+            "orientation it is — e.g. left vs right, front vs rear, driver vs passenger "
+            "side, or matching the specific claimed vehicle. Set false for non-car claims "
+            "and for car claims where side/orientation/identity does not matter."
+        )
+    )
     verdict: VerdictLit = Field(
         description=(
             "match = images support this subclaim; contradict = images clearly conflict "

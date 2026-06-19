@@ -69,6 +69,33 @@ and known limitations. Not a changelog and not a duplicate of the mandatory chat
   rendered prompt text, the generated Pydantic JSON schema, and inference config. `PROMPT_VERSION`
   /`SCHEMA_VERSION` are human tags, not the sole discriminators.
 
+## Deterministic aggregation rules (the "rules" config)
+- **Status:** supported only if all subclaims match; contradicted if any contradict; else NEI.
+  Decision-driving subclaim = first contradicted → else first insufficient → else
+  highest-severity supported (tie-break conversation order).
+- **Identity/orientation rule selection uses a structured field**
+  (`SubclaimAssessment.requires_identity_or_orientation`), not brittle text matching — works
+  for match/contradict/insufficient verdicts alike.
+- **`claim_mismatch` is reason-based**, not "any contradiction": a pure `damage_absent`
+  contradiction adds `damage_not_visible` but NOT `claim_mismatch` (matches labelled 014/020).
+- **Wrong-object contradiction forces `issue_type=unknown`, `object_part=unknown`** (keeps
+  `severity`) via a shared wrong-object helper so output fields and the `wrong_object` risk
+  flag cannot disagree (matches labelled 019). Only a wrong-object contradiction may rely on a
+  usable image that does not show the claimed object; other verdicts need a relevant image.
+- **A contradiction with no reason is downgraded to `insufficient`** (not invented as "other").
+- **Image assessments are filtered to the claim's own image ids**; an assessment for an
+  unknown id is ignored everywhere and recorded in diagnostics.
+- **Supporting IDs must back the final decision** (match evidence when supported, contradiction
+  evidence when contradicted) and be model-assessed *usable* images of the claim; existing-but-
+  unusable and invented cited ids are dropped (kept in diagnostics). A decided status with no
+  usable image to cite falls back to the safe NEI/manual-review row.
+- **Prompt injection (conversation or image text) adds `text_instruction_present` AND
+  `manual_review_required`**; it never changes the verdict.
+- **VLM-only contrast config** (`serialize_vlm_only`) deliberately differs: ESM shortcut
+  (`status != NEI`), unvalidated raw supporting IDs, naive `valid_image` (requires a usable
+  image, but any authenticity concern invalidates the whole set), and model-only risk flags
+  (no history/reuse/conversation-injection). This isolates what the rules layer adds.
+
 ## Known limitations
 - Conversation prompt-injection detection is primarily English/heuristic; image-borne note
   injection is caught by the VLM's `contains_text_instruction`. Multilingual conversational
