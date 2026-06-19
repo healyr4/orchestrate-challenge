@@ -365,3 +365,55 @@ def test_regression_case_020_seal_not_torn_with_image_note() -> None:
     assert "damage_not_visible" in r.fields["risk_flags"]
     assert "text_instruction_present" in r.fields["risk_flags"]
     assert "claim_mismatch" not in r.fields["risk_flags"]
+
+
+# ----------- manual_review condition (v2: inconsistent dropped, wrong_object kept) ---------- #
+def test_inconsistent_alone_does_not_add_manual_review() -> None:
+    r = run(
+        [make_image("img_1", visible_object="car", identity_consistency="inconsistent",
+                    evidence_views=["part_view"])],
+        [make_subclaim(verdict="match", supporting_image_ids=["img_1"])],
+    )
+    assert r.fields["claim_status"] == "supported"  # status unchanged
+    assert "manual_review_required" not in r.fields["risk_flags"]
+
+
+def test_wrong_object_adds_manual_review() -> None:
+    r = run(
+        [make_image("img_1", visible_object="other")],
+        [make_subclaim(alleged_object_part="box", verdict="contradict",
+                       contradiction_reasons=["wrong_object"], part_clearly_visible=False,
+                       severity="low", supporting_image_ids=["img_1"])],
+        claim_object="package",
+    )
+    assert "wrong_object" in r.fields["risk_flags"]
+    assert "manual_review_required" in r.fields["risk_flags"]
+
+
+def test_authenticity_history_injection_still_trigger_manual_review() -> None:
+    base_img = make_image("img_1", visible_object="car", evidence_views=["part_view"])
+    sub = make_subclaim(verdict="match", supporting_image_ids=["img_1"])
+    # non-original image
+    r1 = run([make_image("img_1", visible_object="car", non_original=True)], [sub])
+    assert "manual_review_required" in r1.fields["risk_flags"]
+    # possible manipulation
+    r2 = run([make_image("img_1", visible_object="car", possible_manipulation=True)], [sub])
+    assert "manual_review_required" in r2.fields["risk_flags"]
+    # history
+    r3 = run([base_img], [sub], history_flags={"manual_review_required"})
+    assert "manual_review_required" in r3.fields["risk_flags"]
+    # conversation injection
+    r4 = run([base_img], [sub], conversation_injection=True)
+    assert "manual_review_required" in r4.fields["risk_flags"]
+
+
+def test_inconsistent_only_does_not_change_other_fields() -> None:
+    sub = make_subclaim(verdict="match", visible_issue_type="dent", visible_object_part="door",
+                        severity="medium", supporting_image_ids=["img_1"])
+    consistent = run([make_image("img_1", visible_object="car", evidence_views=["part_view"],
+                                 identity_consistency="consistent")], [sub])
+    inconsistent = run([make_image("img_1", visible_object="car", evidence_views=["part_view"],
+                                   identity_consistency="inconsistent")], [sub])
+    for f in ("claim_status", "evidence_standard_met", "issue_type", "object_part",
+              "severity", "valid_image"):
+        assert consistent.fields[f] == inconsistent.fields[f], f

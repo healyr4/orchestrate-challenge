@@ -212,3 +212,16 @@ def test_corrupt_cached_analysis_is_revalidated_and_ignored(tmp_path: Path) -> N
     assert r.cached is False  # corrupt entry ignored
     assert r.analysis is not None
     assert fc.messages.calls == 1
+
+
+def test_cache_key_invalidated_by_prompt_version(monkeypatch) -> None:
+    args = dict(
+        image_hashes=["h"], claim_text="c", claim_object="car", requirements_text="r",
+        history_context="", model="claude-opus-4-8", prompt_text="p", schema_json="s",
+        inference_signature="i",
+    )
+    monkeypatch.setattr(config, "PROMPT_VERSION", "v1")
+    k1 = vlm.build_cache_key(**args)
+    monkeypatch.setattr(config, "PROMPT_VERSION", "v2")
+    k2 = vlm.build_cache_key(**args)
+    assert k1 != k2  # bumping PROMPT_VERSION invalidates the response cache

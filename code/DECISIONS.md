@@ -114,6 +114,35 @@ and known limitations. Not a changelog and not a duplicate of the mandatory chat
 - **Telemetry records scalars only** (no prompts/images/keys); cost is per-model and reported
   *unavailable* for unknown models rather than mispriced.
 
+## Sample-driven tuning — prompt v2 (Option A) — IMPLEMENTED PENDING FRESH SAMPLE VALIDATION
+Status: **implemented in code, not yet validated.** All 146 offline tests pass, but the prompt
+effects below are *expectations only* — none is confirmed until a fresh v2 20-case sample run
+measures them. `PROMPT_VERSION` bumped to `v2`, which (with the prompt-text hash) invalidates the
+response cache so the next run re-queries under the new prompt.
+
+- **Deterministic effect (cache-verified on the v1 responses):** raw `identity_consistency=
+  "inconsistent"` is no longer an independent `manual_review_required` trigger; `wrong_object` is
+  now an explicit trigger. Counterfactual over the cached v1 outputs: risk exact-match 0.55→0.65,
+  micro-F1 0.754→0.759 (removes the case_007/016 manual-review false-positives). This is the only
+  measured effect so far.
+- **Prompt changes (UNVERIFIED expectations, require the v2 run to confirm):** identity-vs-
+  contradiction verdict semantics (different *unit* of same type → insufficient; wrong object
+  *type* → contradict+wrong_object); tri-state `identity_consistency` (angle/crop/distance/light/
+  quality never `inconsistent`); collective image-set evaluation (evidence-requirements remain
+  authoritative); duplicate-subclaim consolidation keyed on (issue+part+item/instance+quantity);
+  missing-contents conservatism; multilingual interpretation without inventing assertions; severity
+  calibration; `crack` vs `glass_shatter` granularity. No claim is made that these improve any
+  specific sample case until the v2 run confirms it.
+- **Deferred (Option B, not implemented):** a deterministic `insufficient + ≥2 affirmatively-
+  inconsistent same-type images → wrong_object` mapping. It re-introduces reliance on the model's
+  `inconsistent` signal, is not cache-measurable, and would regress on the v1 cache; revisit only
+  if the v2 run shows `identity_consistency` is now precise. **Known limitation:** until then,
+  case_002's expected `wrong_object`/`manual_review` risk may remain a miss (an `insufficient`
+  verdict carries no contradiction reason, and same-type wrong-unit doesn't trigger deterministic
+  wrong-object detection).
+
+This record will be updated with measured metrics after the fresh v2 sample evaluation.
+
 ## Known limitations
 - Conversation prompt-injection detection is primarily English/heuristic; image-borne note
   injection is caught by the VLM's `contains_text_instruction`. Multilingual conversational

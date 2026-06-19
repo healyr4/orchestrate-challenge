@@ -377,12 +377,15 @@ def _risk_flags(
 
     if "user_history_risk" in history_flags:
         flags.add("user_history_risk")
+    # Note: raw identity_consistency="inconsistent" is NOT an independent manual-review trigger
+    # (the model over-emits it). Manual review rests on history, authenticity, injection, or a
+    # confirmed wrong_object.
     if (
         "manual_review_required" in history_flags
         or "user_history_risk" in history_flags
         or manipulation
         or non_original
-        or inconsistent
+        or wrong_object
         or injection
     ):
         flags.add("manual_review_required")
