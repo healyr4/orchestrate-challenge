@@ -50,7 +50,7 @@ def test_counts_preserved_and_api_calls_excludes_cached() -> None:
     log.add(make_record("c2", "claude-opus-4-8", None, 0.0, cached=True, image_count=1))
     s = log.summary()
     assert s["calls"] == 2
-    assert s["cached_calls"] == 1
+    assert s["local_cache_hits"] == 1
     assert s["api_calls"] == 1  # cached excluded
     assert s["total_retries"] == 2
     assert s["images_processed"] == 4
@@ -75,3 +75,45 @@ def test_jsonl_snapshot_has_no_sensitive_fields(tmp_path: Path) -> None:
         obj = json.loads(line)
         assert set(obj.keys()) == allowed
         assert not (set(obj.keys()) & forbidden)
+
+
+# ---------------- billed vs. local cache-hit accounting (offline) ---------- #
+def test_live_record_contributes_tokens_and_cost() -> None:
+    log = TelemetryLog()
+    log.add(make_record("c1", "claude-opus-4-8",
+                        {"input_tokens": 2000, "output_tokens": 1000}, 1.0, image_count=1))
+    s = log.summary()
+    assert s["api_calls"] == 1 and s["local_cache_hits"] == 0
+    assert s["billed_input_tokens"] == 2000 and s["billed_output_tokens"] == 1000
+    assert s["total_cost_usd"] == (2000 * 5 + 1000 * 25) / 1_000_000
+
+
+def test_cache_hit_is_zero_billed_and_separated() -> None:
+    usage = {"input_tokens": 2000, "output_tokens": 1000}
+    rec = make_record("c1", "claude-opus-4-8", usage, 0.0, cached=True)
+    assert rec.cost_usd == 0.0  # a local cache hit is never billed
+    log = TelemetryLog()
+    log.add(make_record("c1", "claude-opus-4-8", usage, 1.0))   # live
+    log.add(make_record("c1", "claude-opus-4-8", usage, 0.0, cached=True))  # cached rerun
+    s = log.summary()
+    assert s["api_calls"] == 1
+    assert s["local_cache_hits"] == 1
+    # Billed totals reflect only the live call.
+    assert s["billed_input_tokens"] == 2000
+    assert s["total_cost_usd"] == (2000 * 5 + 1000 * 25) / 1_000_000
+    # Cache-hit response tokens are reported informationally, not billed.
+    assert s["cache_hit_response_input_tokens"] == 2000
+
+
+def test_cached_rerun_does_not_change_billed_totals() -> None:
+    usage = {"input_tokens": 1500, "output_tokens": 700}
+    log = TelemetryLog()
+    log.add(make_record("c1", "claude-opus-4-8", usage, 1.0))
+    before = log.summary()
+    log.add(make_record("c1", "claude-opus-4-8", usage, 0.0, cached=True))
+    after = log.summary()
+    assert after["api_calls"] == before["api_calls"]          # unchanged
+    assert after["local_cache_hits"] == before["local_cache_hits"] + 1
+    assert after["billed_input_tokens"] == before["billed_input_tokens"]
+    assert after["billed_output_tokens"] == before["billed_output_tokens"]
+    assert after["total_cost_usd"] == before["total_cost_usd"]

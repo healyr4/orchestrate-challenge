@@ -31,6 +31,17 @@ _MEDIA_TYPES: dict[str, str] = {
     ".bmp": "image/bmp",
 }
 
+# Map Pillow's detected format -> the media type to SEND. The Anthropic API validates the
+# real content type, so we trust the decoded format (extensions can lie, e.g. WEBP bytes in a
+# .jpg file). Formats not in this set are re-encoded to PNG before sending.
+_PIL_FORMAT_MEDIA: dict[str, str] = {
+    "JPEG": "image/jpeg",
+    "MPO": "image/jpeg",  # multi-picture JPEG
+    "PNG": "image/png",
+    "WEBP": "image/webp",
+    "GIF": "image/gif",
+}
+
 # Perceptual-hash Hamming distance at/under which two images are "near-identical".
 # Conservative by design (correction #3): only clear matches count.
 NEAR_DUP_MAX_DISTANCE = 5
@@ -111,23 +122,33 @@ def load_image(image_path: str, dataset_dir: Path | None = None) -> ImageData:
     sha = hashlib.sha256(raw).hexdigest()
     try:
         with Image.open(io.BytesIO(raw)) as opened:
+            fmt = (opened.format or "").upper()
             im = ImageOps.exif_transpose(opened)
             im.load()
             width, height = im.size
             ph = imagehash.phash(im)
+            send_media = _PIL_FORMAT_MEDIA.get(fmt)
+            if send_media is not None:
+                payload = raw  # send original bytes for an API-supported format
+            else:
+                # Format the API does not accept (e.g. BMP/TIFF) -> re-encode to PNG.
+                buf = io.BytesIO()
+                im.convert("RGB").save(buf, format="PNG")
+                payload = buf.getvalue()
+                send_media = "image/png"
     except (UnidentifiedImageError, OSError, Image.DecompressionBombError, ValueError):
         # Corrupt/undecodable: keep sha for the record, but mark unusable.
         return ImageData(image_id, image_path, abs_path, False, media_type,
                          sha256=sha, error="decode_error")
 
-    b64 = base64.standard_b64encode(raw).decode("ascii")
+    b64 = base64.standard_b64encode(payload).decode("ascii")
     return ImageData(
         image_id=image_id,
         rel_path=image_path,
         abs_path=abs_path,
         exists=True,
-        media_type=media_type,
-        sha256=sha,
+        media_type=send_media,  # the actual content type we send, not the extension's
+        sha256=sha,             # SHA-256 of the ORIGINAL bytes (stable reuse identity)
         phash=str(ph),
         width=width,
         height=height,

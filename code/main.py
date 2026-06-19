@@ -80,8 +80,8 @@ def main(argv: list[str] | None = None) -> int:
     summary = telem.summary()
     print(f"Wrote {len(rows)} rows to {args.output}", file=sys.stderr)
     cost = summary["total_cost_usd"] if summary["cost_available_for_all_calls"] else "unavailable"
-    print(f"API calls={summary['api_calls']} cached={summary['cached_calls']} "
-          f"images={summary['images_processed']} est_cost_usd={cost}", file=sys.stderr)
+    print(f"API calls={summary['api_calls']} cache_hits={summary['local_cache_hits']} "
+          f"images={summary['images_processed']} billed_cost_usd={cost}", file=sys.stderr)
     return 0
 
 

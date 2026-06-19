@@ -77,7 +77,15 @@ def make_record(
     image_count: int = 0,
     error: str = "",
 ) -> CallRecord:
-    cost = estimate_cost_usd(model, usage)
+    # A local cache hit made no Anthropic request -> it is never billed. The token fields are
+    # retained as informational metadata from the original response but excluded from billed
+    # totals in summary().
+    if cached:
+        cost_usd: float | None = 0.0
+        cost_available = True
+    else:
+        cost_usd = estimate_cost_usd(model, usage)
+        cost_available = cost_usd is not None
     return CallRecord(
         case_id=case_id,
         model=model,
@@ -89,8 +97,8 @@ def make_record(
         latency_s=round(latency_s, 4),
         retry_count=retry_count,
         image_count=image_count,
-        cost_usd=cost,
-        cost_available=cost is not None,
+        cost_usd=cost_usd,
+        cost_available=cost_available,
         error=error,
     )
 
@@ -103,25 +111,32 @@ class TelemetryLog:
         self.records.append(record)
 
     def summary(self) -> dict[str, Any]:
+        """Aggregate metrics. Billed token/cost totals EXCLUDE local cache hits (which made
+        no Anthropic request); cache-hit response tokens are reported separately as
+        informational, never as billed spend, so cached reruns cannot inflate cost."""
         n = len(self.records)
-        cached = sum(1 for r in self.records if r.cached)
-        errors = sum(1 for r in self.records if r.error)
-        costs = [r.cost_usd for r in self.records if r.cost_usd is not None]
-        all_priced = all(r.cost_available for r in self.records) if self.records else True
+        billed = [r for r in self.records if not r.cached]
+        cached = [r for r in self.records if r.cached]
+        all_priced = all(r.cost_available for r in billed) if billed else True
+        billed_cost = sum(r.cost_usd for r in billed if r.cost_usd is not None)
         return {
             "calls": n,
-            "cached_calls": cached,
-            "api_calls": n - cached,
-            "errors": errors,
-            "input_tokens": sum(r.input_tokens for r in self.records),
-            "output_tokens": sum(r.output_tokens for r in self.records),
-            "cache_creation_input_tokens": sum(r.cache_creation_input_tokens for r in self.records),
-            "cache_read_input_tokens": sum(r.cache_read_input_tokens for r in self.records),
+            "api_calls": len(billed),
+            "local_cache_hits": len(cached),
+            "errors": sum(1 for r in self.records if r.error),
+            # Billed token totals (API calls only).
+            "billed_input_tokens": sum(r.input_tokens for r in billed),
+            "billed_output_tokens": sum(r.output_tokens for r in billed),
+            "billed_cache_creation_input_tokens": sum(r.cache_creation_input_tokens for r in billed),
+            "billed_cache_read_input_tokens": sum(r.cache_read_input_tokens for r in billed),
+            # Informational: response tokens seen on cache hits (NOT billed).
+            "cache_hit_response_input_tokens": sum(r.input_tokens for r in cached),
+            "cache_hit_response_output_tokens": sum(r.output_tokens for r in cached),
             "images_processed": sum(r.image_count for r in self.records),
             "total_retries": sum(r.retry_count for r in self.records),
             "total_latency_s": round(sum(r.latency_s for r in self.records), 3),
             "mean_latency_s": round(sum(r.latency_s for r in self.records) / n, 3) if n else 0.0,
-            "total_cost_usd": round(sum(costs), 6) if costs else 0.0,
+            "total_cost_usd": round(billed_cost, 6),
             "cost_available_for_all_calls": all_priced,
         }
 

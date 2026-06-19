@@ -41,16 +41,25 @@ def _flags(value: str) -> set[str]:
 
 
 def _score(rows: list[tuple[dict, dict]]) -> dict:
-    """rows = list of (expected, predicted). Returns per-field accuracy + risk-flag F1."""
+    """rows = list of (expected, predicted). Per-field accuracy + risk-flag metrics.
+
+    Risk-flag micro-F1 aggregates TP/FP/FN across the WHOLE dataset (not per-row averaging)
+    and measures detection of *positive* risk flags only — it does not reward true negatives,
+    so an all-'none' row contributes nothing (tp=fp=fn=0). ``risk_flags_exact_match_accuracy``
+    is the true-negative-inclusive metric (expected 'none' == predicted 'none' counts correct).
+    """
     n = len(rows)
     acc = {f: sum(1 for e, p in rows if e[f] == p[f]) / n for f in EXACT_FIELDS} if n else {}
     tp = fp = fn = 0
+    exact_matches = 0
     confusion: dict[str, dict[str, int]] = {}
     for e, p in rows:
         es, ps = _flags(e["risk_flags"]), _flags(p["risk_flags"])
         tp += len(es & ps)
         fp += len(ps - es)
         fn += len(es - ps)
+        if es == ps:
+            exact_matches += 1
         confusion.setdefault(e["claim_status"], {}).setdefault(p["claim_status"], 0)
         confusion[e["claim_status"]][p["claim_status"]] += 1
     prec = tp / (tp + fp) if (tp + fp) else 0.0
@@ -59,9 +68,15 @@ def _score(rows: list[tuple[dict, dict]]) -> dict:
     return {
         "n": n,
         "accuracy": acc,
-        "risk_flags_f1": round(f1, 4),
-        "risk_flags_precision": round(prec, 4),
-        "risk_flags_recall": round(rec, 4),
+        "risk_flags_exact_match_accuracy": round(exact_matches / n, 4) if n else 0.0,
+        "risk_flags_micro_precision": round(prec, 4),
+        "risk_flags_micro_recall": round(rec, 4),
+        "risk_flags_micro_f1": round(f1, 4),
+        "risk_flags_note": (
+            "micro-F1 aggregates TP/FP/FN across the dataset and measures detection of "
+            "positive risk flags; it does not reward true negatives. Use "
+            "risk_flags_exact_match_accuracy for true-negative-inclusive accuracy."
+        ),
         "claim_status_confusion": confusion,
     }
 
@@ -188,7 +203,8 @@ def main(argv: list[str] | None = None) -> int:
     for cfg in ("rules", "vlm_only"):
         m = metrics[cfg]
         accs = " ".join(f"{k}={v:.2f}" for k, v in m["accuracy"].items())
-        print(f"[{cfg}] {accs} risk_f1={m['risk_flags_f1']:.2f}")
+        print(f"[{cfg}] {accs} risk_micro_f1={m['risk_flags_micro_f1']:.2f} "
+              f"risk_exact={m['risk_flags_exact_match_accuracy']:.2f}")
     print(f"errors logged: {len(error_rows)} -> {err_path}")
     print(f"artifacts -> {args.artifacts_dir}")
     return 0
