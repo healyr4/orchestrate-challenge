@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "orchestrate-evidence-review"
+version = "0.1.0"
+description = "Multi-modal damage-claim evidence review (HackerRank Orchestrate)"
+requires-python = ">=3.10"
+dependencies = [
+    "anthropic>=0.40",
+    "pydantic>=2.6",
+    "pillow>=10.0",
+    "imagehash>=4.3",
+    "python-dotenv>=1.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+]
+
+[project.scripts]
+orchestrate-run = "main:main"
+
+[tool.setuptools]
+py-modules = ["main"]
+packages = ["orchestrate", "evaluation"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

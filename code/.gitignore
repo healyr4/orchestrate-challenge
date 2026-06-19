@@ -1,0 +1,16 @@
+# Python build / cache artifacts
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# Secrets and local config (never commit; never ship in code.zip)
+.env
+
+# Runtime caches, telemetry, and generated artifacts (zip-excluded)
+.cache/
+.telemetry/
+evaluation/artifacts/
+
+# Generated predictions
+/output.csv

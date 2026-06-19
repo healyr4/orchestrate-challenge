@@ -1,0 +1,79 @@
+# Architectural Decisions
+
+Concise record of meaningful design decisions, rejected alternatives, evidence, trade-offs,
+and known limitations. Not a changelog and not a duplicate of the mandatory chat log.
+
+## Overall architecture
+- **One structured VLM call per claim, then deterministic Python aggregation.** The model
+  extracts and independently assesses every explicit subclaim plus per-image signals; all
+  status/risk/serialization logic lives in plain Python. Rejected a multi-agent framework
+  as unjustified complexity for a single-pass review task.
+- **Two evaluation configurations share the same VLM responses:** `vlm_only` (serialize
+  directly from the model) vs `rules` (the full deterministic layer). Required ≥2-config
+  comparison; isolates the value added by the deterministic rules.
+- **Model fixed at `claude-opus-4-8` for both sample and test** (no switching), overridable
+  via `ORCHESTRATE_MODEL`. Per-call telemetry (model, in/out/cache tokens, latency, est USD)
+  is recorded; unknown models report cost *unavailable* rather than silently using Opus prices.
+
+## Structured output (schema.py)
+- **`StrictModel(extra="forbid")`** → generated JSON schema has `additionalProperties:false`
+  (required by Anthropic structured outputs); all fields required (matches the strict spec).
+- **No `min_length`/`max_length` constraints.** They are stripped server-side and validated
+  client-side, so they would raise on otherwise-valid (e.g. multilingual) output. Non-empty
+  `images`/`subclaims` is enforced in the pipeline instead, with a safe fallback.
+- **VLM never emits final `claim_status` or `evidence_standard_met`** — those are deterministic.
+- **`contradiction_reasons` explains the `contradict` verdict; it is never a separate verdict.**
+  Chosen over free-form qualifier lists / a `detail_match` field (rejected: non-deterministic,
+  redundant with `verdict`/`severity`, and would create contradictory states to arbitrate).
+  Enum-constrained so right-vs-left, quantity, severity, wrong-issue, absent-damage are still
+  captured structurally.
+- **`identity_consistency` per image** captures "same type, different specific unit" (which
+  `visible_object`/`non_original` do not). Only `inconsistent` is a signal; `not_assessable`
+  is never treated as inconsistent; different angles are not inconsistency.
+- Rejected per-image `visible_parts`/`damage_visible`/`evidence_observation` (redundant/token
+  cost); derived top-level object fields removed (derive from per-image `visible_object`).
+
+## Evidence standard (requirements.py)
+- **`evidence_standard_met` is independently reasoned via explicit `evidence_requirements.csv`
+  matching**, not `status != not_enough_information` (that relationship is used only as a
+  validation warning). Multi-part aggregation: ESM true iff every subclaim meets its rule.
+- **Decisive contradictory evidence meets the standard.** A clearly-visible wrong object/part
+  is decision-usable even though the claimed part isn't framed (matches labelled samples).
+- **`REQ_PACKAGE_CONTENTS` requires an opened/contents view** — a clearly-visible closed box
+  does not satisfy a missing/damaged-contents claim.
+- **Unknown requirement ids raise `ValueError`** (fail loud; never treated as a default rule).
+- `REQ_CAR_IDENTITY_OR_SIDE` is selected by an explicit `requires_identity_or_orientation`
+  signal (from claim parsing / a side-or-orientation subclaim), not left unreachable.
+
+## valid_image & authenticity (images.py + aggregation)
+- **`valid_image` is set-level and independent of `claim_status`/`evidence_standard_met`.**
+  One suspect image does not invalidate the set if an independent usable original remains.
+- **SHA-256 + perceptual hash are signals, not proof.** Corpus reuse is raised conservatively
+  (cross-case / cross-user near-identical only) and the matching distance is kept in diagnostics.
+- **Never infer manipulation from missing EXIF.** EXIF is used only to transpose orientation
+  before hashing, so rotated captures do not produce misleading perceptual hashes.
+
+## Robustness & safety
+- **Fail-soft image loading:** a path escape, missing/unreadable file, or corrupt image yields
+  an unusable `ImageData` diagnostic (with reason; SHA-256 retained when bytes were read) — one
+  bad image never terminates the claim or the batch.
+- **Path confinement:** `resolve_image_path` rejects `../` traversal and absolute paths outside
+  the dataset directory.
+- **cwd-independent:** all paths derive from `__file__`; CLI args can override dataset/output.
+- **Atomic output write** with 44-row / 14-column validation before replacing the destination
+  (to be implemented in dataio/main).
+
+## Caching
+- On-disk response cache key will hash every result-affecting input: ordered image hashes,
+  claim text, claim object, applicable requirements, history context sent, model id, the
+  rendered prompt text, the generated Pydantic JSON schema, and inference config. `PROMPT_VERSION`
+  /`SCHEMA_VERSION` are human tags, not the sole discriminators.
+
+## Known limitations
+- Conversation prompt-injection detection is primarily English/heuristic; image-borne note
+  injection is caught by the VLM's `contains_text_instruction`. Multilingual conversational
+  injection may be under-detected (documented; relies on the image signal as backstop).
+- Requirement family mapping is heuristic (issue/part → rule); edge issue/part combos fall back
+  to the general object/part rule.
+- The reuse registry is per-run (no persistent corpus DB across separate invocations).
+- Perceptual near-duplicate threshold is a conservative fixed Hamming distance.
