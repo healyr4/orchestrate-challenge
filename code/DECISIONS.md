@@ -96,6 +96,24 @@ and known limitations. Not a changelog and not a duplicate of the mandatory chat
   image, but any authenticity concern invalidates the whole set), and model-only risk flags
   (no history/reuse/conversation-injection). This isolates what the rules layer adds.
 
+## VLM client & prompt (Stage 2)
+- **User history is never sent to the model.** The system/user prompt contains no history; it
+  cannot bias match/contradict/insufficient. History is applied only as deterministic risk flags.
+  The cache key's `history_context` field is normally empty.
+- **`usable_for_review` is technical usability, decoupled from relevance/object-match** — a clear
+  photo of the wrong object is `usable_for_review=true` (keeps `valid_image` correct for case_019).
+- **Transient-only retry:** 429/529, 5xx, connection/timeout retried with bounded jittered
+  exponential backoff; 4xx / auth / validation never retried. One claim's failure → safe fallback
+  row, never aborting the batch.
+- **Errors are sanitized:** only the exception *class name* is surfaced/stored — never `str(exc)`
+  (avoids leaking prompt/key/PII into results, telemetry, or logs).
+- **Response cache key hashes every result-affecting input** (ordered image hashes, claim text,
+  object, applicable requirements, history context, model id, rendered prompt text, generated
+  JSON schema, inference signature). The Anthropic client is dependency-injected and built lazily,
+  so a cache hit constructs no client and needs no key.
+- **Telemetry records scalars only** (no prompts/images/keys); cost is per-model and reported
+  *unavailable* for unknown models rather than mispriced.
+
 ## Known limitations
 - Conversation prompt-injection detection is primarily English/heuristic; image-borne note
   injection is caught by the VLM's `contains_text_instruction`. Multilingual conversational
