@@ -117,14 +117,19 @@ def process_claim(
     )
     latency = time.perf_counter() - started
 
-    analysis = result.analysis if result.analysis is not None else ClaimAnalysis(images=[], subclaims=[])
+    # Keep the RAW parsed analysis (None when the VLM produced no structured output) on
+    # ClaimResult.analysis so callers can fail closed. This local fallback is used ONLY to build
+    # the safe diagnostic/fallback row.
+    effective_analysis = (
+        result.analysis if result.analysis is not None else ClaimAnalysis(images=[], subclaims=[])
+    )
     rules = aggregate.aggregate(
-        analysis, claim_object=claim_object, image_ids=referenced_ids,
+        effective_analysis, claim_object=claim_object, image_ids=referenced_ids,
         history_flags=history_flags, reuse_flagged_ids=reuse_flagged,
         conversation_injection=conversation_injection,
     )
     vlm_only_fields = serialize_vlm_only.serialize(
-        analysis, claim_object=claim_object, image_ids=referenced_ids
+        effective_analysis, claim_object=claim_object, image_ids=referenced_ids
     )
 
     telem = make_record(

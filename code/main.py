@@ -16,7 +16,7 @@ from pathlib import Path
 
 from orchestrate import dataio, paths
 from orchestrate import requirements as reqs
-from orchestrate.images import ReuseRegistry
+from orchestrate.images import ReuseRegistry, image_id_from_path
 from orchestrate.pipeline import process_claim
 from orchestrate.telemetry import TelemetryLog
 from orchestrate.vlm import VLMClient
@@ -61,6 +61,7 @@ def main(argv: list[str] | None = None) -> int:
     registry = ReuseRegistry()
     telem = TelemetryLog()
     rows: list[dict[str, str]] = []
+    failures: list[tuple[str, str]] = []
 
     for i, claim in enumerate(claims):
         result = process_claim(
@@ -69,14 +70,45 @@ def main(argv: list[str] | None = None) -> int:
         )
         rows.append(result.rules_row)
         telem.add(result.telemetry)
+
+        referenced = claim.image_path_list()
+        referenced_ids = {image_id_from_path(p) for p in referenced}
+        failed_ids = {e["image_id"] for e in result.image_errors}
+        if result.telemetry.error:  # API error / exhausted retries / malformed output
+            failures.append((result.case_id, f"vlm:{result.telemetry.error}"))
+        elif result.analysis is None:  # no parsed structured output (defensive, even w/o error)
+            failures.append((result.case_id, "no_parsed_analysis"))
+        elif referenced_ids and referenced_ids.issubset(failed_ids):  # every referenced image failed
+            failures.append((result.case_id, "all_referenced_images_failed_to_load"))
+        elif result.image_errors:  # partial: at least one image loaded -> non-fatal, but surfaced
+            print(f"[{i + 1}/{len(claims)}] {result.case_id}: WARN partial image load failure "
+                  f"({';'.join(sorted(failed_ids))})", file=sys.stderr)
+
         err = f" error={result.telemetry.error}" if result.telemetry.error else ""
         print(f"[{i + 1}/{len(claims)}] {result.case_id}: "
               f"{result.rules_row['claim_status']}{err}", file=sys.stderr)
 
-    # Atomic write only after validating 1 row per input claim and exact 14-column order.
-    dataio.write_output(rows, args.output, expected_count=len(claims))
-
     telem.write_jsonl(paths.TELEMETRY_DIR / "run_telemetry.jsonl")
+
+    # Fail closed: never publish an apparently-valid output when any claim failed, and ensure a
+    # stale prior file cannot be mistaken for this run's result.
+    if failures:
+        for case_id, reason in failures:
+            print(f"FAILED {case_id}: {reason}", file=sys.stderr)
+        Path(args.output).unlink(missing_ok=True)
+        print(f"{len(failures)} of {len(claims)} claim(s) failed; '{args.output}' NOT written "
+              f"(removed any stale file).", file=sys.stderr)
+        return 1
+
+    # Atomic write only after full publication-boundary validation (columns/order, count,
+    # claim alignment, enums, booleans, semicolon lists, supporting-id membership).
+    try:
+        dataio.write_output(rows, args.output, expected_count=len(claims), claims=claims)
+    except ValueError as exc:
+        Path(args.output).unlink(missing_ok=True)
+        print(f"output validation failed: {exc}; '{args.output}' NOT written.", file=sys.stderr)
+        return 1
+
     summary = telem.summary()
     print(f"Wrote {len(rows)} rows to {args.output}", file=sys.stderr)
     cost = summary["total_cost_usd"] if summary["cost_available_for_all_calls"] else "unavailable"

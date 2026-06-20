@@ -114,34 +114,50 @@ and known limitations. Not a changelog and not a duplicate of the mandatory chat
 - **Telemetry records scalars only** (no prompts/images/keys); cost is per-model and reported
   *unavailable* for unknown models rather than mispriced.
 
-## Sample-driven tuning — prompt v2 (Option A) — IMPLEMENTED PENDING FRESH SAMPLE VALIDATION
-Status: **implemented in code, not yet validated.** All 146 offline tests pass, but the prompt
-effects below are *expectations only* — none is confirmed until a fresh v2 20-case sample run
-measures them. `PROMPT_VERSION` bumped to `v2`, which (with the prompt-text hash) invalidates the
-response cache so the next run re-queries under the new prompt.
+## Sample-driven prompt tuning — v3 LOCKED (commit 3c0dc32)
+Iterated prompt-only tuning over the 20-case labelled sample (model `claude-opus-4-8`; one cached
+VLM response per claim; deterministic rules unchanged except the manual-review condition). Measured
+**rules** scored-field totals: **v1 82/120, v2 85/120, v3 88/120**.
 
-- **Deterministic effect (cache-verified on the v1 responses):** raw `identity_consistency=
-  "inconsistent"` is no longer an independent `manual_review_required` trigger; `wrong_object` is
-  now an explicit trigger. Counterfactual over the cached v1 outputs: risk exact-match 0.55→0.65,
-  micro-F1 0.754→0.759 (removes the case_007/016 manual-review false-positives). This is the only
-  measured effect so far.
-- **Prompt changes (UNVERIFIED expectations, require the v2 run to confirm):** identity-vs-
-  contradiction verdict semantics (different *unit* of same type → insufficient; wrong object
-  *type* → contradict+wrong_object); tri-state `identity_consistency` (angle/crop/distance/light/
-  quality never `inconsistent`); collective image-set evaluation (evidence-requirements remain
-  authoritative); duplicate-subclaim consolidation keyed on (issue+part+item/instance+quantity);
-  missing-contents conservatism; multilingual interpretation without inventing assertions; severity
-  calibration; `crack` vs `glass_shatter` granularity. No claim is made that these improve any
-  specific sample case until the v2 run confirms it.
-- **Deferred (Option B, not implemented):** a deterministic `insufficient + ≥2 affirmatively-
-  inconsistent same-type images → wrong_object` mapping. It re-introduces reliance on the model's
-  `inconsistent` signal, is not cache-measurable, and would regress on the v1 cache; revisit only
-  if the v2 run shows `identity_consistency` is now precise. **Known limitation:** until then,
-  case_002's expected `wrong_object`/`manual_review` risk may remain a miss (an `insufficient`
-  verdict carries no contradiction reason, and same-type wrong-unit doesn't trigger deterministic
-  wrong-object detection).
+v3 rules field counts (/20): claim_status 15, evidence_standard_met 16, issue_type 9,
+object_part 19, severity 10, valid_image 19.
+Risk exact-match: v1 0.55, v2 0.50, **v3 0.60**. Risk micro-F1: v1 0.754, v2 0.721, v3 0.724.
 
-This record will be updated with measured metrics after the fresh v2 sample evaluation.
+Generalizable changes (no case IDs / label lookups / sample-specific branches):
+- **v2 (Option A):** identity-vs-contradiction verdict semantics; tri-state `identity_consistency`;
+  collective image-set evaluation (evidence requirements stay authoritative); duplicate-subclaim
+  consolidation keyed on (issue+part+item/instance+quantity); missing-contents conservatism;
+  multilingual interpretation; severity calibration. Deterministic: raw `identity_consistency=
+  "inconsistent"` dropped as an independent `manual_review_required` trigger, `wrong_object` added.
+- **v3 Candidate A (stronger affirmative-identity threshold):** `inconsistent` only on a unique
+  identifier or multiple stable non-damage traits (make/model/body style, trim, permanent marks);
+  alleged damage, seal/tape condition, package opening state, blur-colour, background, crop, angle,
+  distance, lighting and general quality are explicitly disqualified. **Preserved case_002** (genuine
+  different car via make/model) and **corrected case_016's false identity signal** (→ `not_assessable`,
+  object_part `seal`).
+- **v3 Candidate B (compatible-damage semantics):** do not contradict solely because the visible
+  damage is a more severe compatible manifestation; use `severity_mismatch` only when the claimant
+  explicitly limits extent. **Corrected case_003's false severity contradiction** (→ supported), with
+  no new false contradictions introduced anywhere.
+
+Retained across versions: duplicate consolidation, missing-contents conservatism, the manual-review
+rule change, severity calibration.
+
+Remaining limitations (deliberately not pursued):
+- **Contradicted-class recall** is the weak spot (1/5 contradicted in the v3 run): the model
+  under-calls some `damage_absent`/identity contradictions toward NEI. Part of the v2↔v3 movement in
+  this boundary (cases 005/014/015) is run-to-run **visual-perception variance**, NOT a proven prompt
+  effect — perception-driven flips (e.g. case_015) are not claimed as prompt improvements.
+- **case_002 structural NEI-risk gap:** an `insufficient` verdict carries no contradiction reason, so
+  case_002's expected `wrong_object`/`manual_review` risk is not emitted. The deterministic fix
+  (Option B) was deliberately **not** implemented (re-introduces reliance on the model's identity
+  signal; not cache-measurable).
+- **Ambiguous visual identity/perception:** cases 007/020 — the model still asserts affirmative
+  different-item perceptions the prompt cannot suppress.
+
+**Further prompt iteration was rejected to avoid sample overfitting:** the remaining errors are
+dominated by perception variance and one structural deterministic gap, none of which yields a strong
+general rule likely to transfer to unseen data. v3 is the final, locked prompt version.
 
 ## Known limitations
 - Conversation prompt-injection detection is primarily English/heuristic; image-borne note
