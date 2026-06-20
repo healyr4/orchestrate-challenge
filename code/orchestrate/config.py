@@ -195,3 +195,7 @@ def pricing_for(model: str) -> dict[str, float] | None:
 # --------------------------------------------------------------------------- #
 PROMPT_VERSION = "v3"
 SCHEMA_VERSION = "v1"
+# Bumped when the image-preprocessing (resize/transcode) policy changes. Only affects the cache
+# key for images we actually transform; pass-through images keep their original-bytes SHA so
+# existing valid cache entries remain usable.
+IMAGE_PREPROCESS_VERSION = "p1"

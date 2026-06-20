@@ -148,16 +148,17 @@ def test_webp_bytes_under_jpg_name(tmp_path: Path) -> None:
     assert img.sha256 == hashlib.sha256(raw).hexdigest()
 
 
-def test_unsupported_bmp_reencoded_to_png(tmp_path: Path) -> None:
+def test_unsupported_bmp_reencoded_to_jpeg(tmp_path: Path) -> None:
     p = tmp_path / "pic.bmp"
     Image.new("RGB", (20, 12), (1, 2, 3)).save(p, "BMP")
     raw = p.read_bytes()
     img = images.load_image("pic.bmp", tmp_path)
     assert img.exists and img.error == ""
-    assert img.media_type == "image/png"  # BMP is not API-supported -> re-encoded
+    assert img.media_type == "image/jpeg"  # BMP is not API-supported -> normalized to JPEG (not PNG)
+    assert img.transformed is True
     payload = base64.standard_b64decode(img.base64())
-    assert payload[:8] == b"\x89PNG\r\n\x1a\n"  # PNG signature
-    assert img.sha256 == hashlib.sha256(raw).hexdigest()  # sha of ORIGINAL bmp bytes
+    assert payload[:2] == b"\xff\xd8"  # JPEG SOI signature
+    assert img.sha256 == hashlib.sha256(raw).hexdigest()  # sha of ORIGINAL bmp bytes (reuse identity)
     assert (img.width, img.height) == (20, 12)
 
 

@@ -107,7 +107,9 @@ def process_claim(
         requirements_text=requirements_text, images=loaded,
     )
     prompt_text = SYSTEM_PROMPT + "\n\n" + user_text
-    image_hashes = [im.sha256 for im in loaded]
+    # Cache key uses the transmitted-payload identity (== original SHA for pass-through images, so
+    # existing valid cache entries stay usable; a transformed payload correctly changes the key).
+    image_hashes = [im.cache_hash for im in loaded]
 
     started = time.perf_counter()
     result = vlm.analyze(
